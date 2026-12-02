@@ -60,6 +60,7 @@ export const EditorOutline = ({ editor, memoId, editingMemoIdRef, scrollContaine
   const [activePos, setActivePos] = useState<number | null>(null);
   const [collapsedPositions, setCollapsedPositions] = useState<Set<number>>(() => new Set());
   const scrollTrackingPausedUntilRef = useRef(0);
+  const outlineRef = useRef<HTMLElement>(null);
   const tree = useMemo(() => buildOutlineTree(items), [items]);
 
   const snapshotRef = useRef<OutlineSnapshot>({ items: [], collapsed: [] });
@@ -149,6 +150,18 @@ export const EditorOutline = ({ editor, memoId, editingMemoIdRef, scrollContaine
   useEffect(() => {
     updateActiveItem();
   }, [updateActiveItem]);
+
+  useEffect(() => {
+    if (activePos === null || collapsed) return;
+    const outline = outlineRef.current;
+    const item = outline?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (!outline || !item) return;
+
+    const outlineRect = outline.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    if (itemRect.top < outlineRect.top) outline.scrollTop -= outlineRect.top - itemRect.top;
+    else if (itemRect.bottom > outlineRect.bottom) outline.scrollTop += itemRect.bottom - outlineRect.bottom;
+  }, [activePos, collapsed, items]);
 
   useEffect(() => {
     if (!scrollContainer || items.length === 0) {
@@ -317,6 +330,7 @@ export const EditorOutline = ({ editor, memoId, editingMemoIdRef, scrollContaine
   const outline = (
     <TooltipProvider delayDuration={350} skipDelayDuration={100}>
       <aside
+        ref={outlineRef}
         className={cn(
           "select-none overflow-x-hidden",
           collapsed
