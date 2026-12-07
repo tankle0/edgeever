@@ -35,7 +35,14 @@ import {
   normalizeStagedResourcePart,
   remapStagedResourceMetadata,
 } from "./staged-resource.mjs";
-import { cacheStagedResourceBytes, listPendingStagedResources, listStagedResourceMetadata, readStagedResourceMetadata, recordStagedResourceAlias } from "./staged-resource-alias.mjs";
+import {
+  cacheStagedResourceBytes,
+  listPendingStagedResources,
+  listStagedResourceMetadata,
+  readStagedResourceMetadata,
+  recordStagedResourceAlias,
+  recordStagedResourceUploadSession,
+} from "./staged-resource-alias.mjs";
 import {
   isMountedDiskImageVolume,
   isMountedInstallerPath,
@@ -61,6 +68,7 @@ import { readDesktopDeviceModel } from "./desktop-device-model.mjs";
 import { createRendererStartupGuard } from "./renderer-startup-guard.mjs";
 import { waitForChildProcessSpawn } from "./child-process-start.mjs";
 import { ScheduledTaskScheduler } from "./scheduled-task-scheduler.mjs";
+import { createDesktopConnectorExecutor, registerConnectorIpc } from "./connector-executor.mjs";
 import { desktopMenuCopy, screenshotRegionCopy } from "./desktop-menu.mjs";
 import { desktopDialogCopy, formatDesktopCopy } from "./desktop-copy.mjs";
 import { createHeadingShortcutGuard } from "./heading-shortcut.mjs";
@@ -88,6 +96,7 @@ import {
   createLoginItemController,
   shouldStartHidden,
 } from "./login-item.mjs";
+import { createMenuBarPreferenceController } from "./menu-bar-preference.mjs";
 import {
   RENDERER_HIBERNATE_PREPARE_TIMEOUT_MS,
   createRendererHibernateController,
@@ -107,6 +116,7 @@ import {
 const { autoUpdater } = electronUpdater;
 const headingShortcutGuard = createHeadingShortcutGuard();
 const noteWindowHeadingShortcutGuards = new WeakMap();
+let menuBarPreferences = null;
 
 const linuxUpdateTestMode = process.platform === "linux"
   && process.env.GITHUB_ACTIONS === "true"
@@ -211,6 +221,23 @@ const scheduledTaskScheduler = new ScheduledTaskScheduler({
     message: error instanceof Error ? error.message : String(error),
   }),
 });
+const pendingConnectorScheduleRuns = [];
+const sendConnectorScheduleRun = (task, scheduledFor) => {
+  const payload = { task, scheduledFor: scheduledFor.toISOString() };
+  if (!mainWindow || mainWindow.isDestroyed() || !rendererReady) {
+    pendingConnectorScheduleRuns.push(payload);
+    return;
+  }
+  mainWindow.webContents.send("desktop:connector-schedule-run", payload);
+};
+const connectorScheduler = new ScheduledTaskScheduler({
+  onRun: async (task, scheduledFor) => sendConnectorScheduleRun(task, scheduledFor),
+  onError: (error, task) => void writeDiagnostic("connector.scheduler-error", {
+    taskId: task?.id,
+    message: error instanceof Error ? error.message : String(error),
+  }),
+});
+const desktopConnectorExecutor = createDesktopConnectorExecutor();
 const updateCheckIntervalMs = 60 * 60 * 1_000;
 const updateCheckFocusThrottleMs = 15 * 60 * 1_000;
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -891,6 +918,9 @@ const flushPendingScheduledTaskRuns = () => {
   while (pendingScheduledTaskRuns.length > 0) {
     mainWindow.webContents.send("desktop:scheduled-task", pendingScheduledTaskRuns.shift());
   }
+  while (pendingConnectorScheduleRuns.length > 0) {
+    mainWindow.webContents.send("desktop:connector-schedule-run", pendingConnectorScheduleRuns.shift());
+  }
 };
 
 const pendingWeChatImports = [];
@@ -1000,6 +1030,7 @@ const buildApplicationMenu = () => {
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  menuBarPreferences?.applyAll();
 };
 
 const buildTrayContextMenu = () => {
@@ -1370,6 +1401,7 @@ const createWindow = async ({ show = true } = {}) => {
     minWidth: 960,
     minHeight: 640,
     show,
+    ...(menuBarPreferences?.browserWindowOptions() ?? {}),
     webPreferences: {
       preload: join(currentDirectory, "../preload/index.cjs"),
       contextIsolation: true,
@@ -1377,6 +1409,7 @@ const createWindow = async ({ show = true } = {}) => {
       sandbox: true,
     },
   });
+  menuBarPreferences?.apply(mainWindow);
   rendererReady = false;
   armRendererStartupGuard();
   if (show && state.isMaximized) mainWindow.maximize();
@@ -1500,6 +1533,7 @@ const createNoteWindow = (memoId) => {
     minWidth: 480,
     minHeight: 400,
     show: false,
+    ...(menuBarPreferences?.browserWindowOptions() ?? {}),
     webPreferences: {
       preload: join(currentDirectory, "../preload/index.cjs"),
       contextIsolation: true,
@@ -1507,6 +1541,7 @@ const createNoteWindow = (memoId) => {
       sandbox: true,
     },
   });
+  menuBarPreferences?.apply(window);
   window.once("ready-to-show", () => showWindow(window));
   attachEditContextMenu(window.webContents);
   const windowHeadingShortcutGuard = createHeadingShortcutGuard();
@@ -1641,6 +1676,22 @@ const startApplication = async () => {
   void writeDiagnostic("sidecar.ready", { scope: sidecarScopeKey });
   createTray();
   await loadGlobalShortcut();
+  menuBarPreferences = createMenuBarPreferenceController({
+    platform: process.platform,
+    preferencePath: join(app.getPath("userData"), "menu-bar.json"),
+    readFile,
+    writeFile,
+    rename,
+    unlink,
+    getWindows: () => [mainWindow, ...noteWindows.windows()].filter(Boolean),
+  });
+  try {
+    await menuBarPreferences.load();
+  } catch (error) {
+    void writeDiagnostic("menu-bar.load-failed", {
+      message: String(error?.message || error).slice(0, 500),
+    });
+  }
   const loginItems = createLoginItemController({
     platform: process.platform,
     packaged: app.isPackaged,
@@ -1726,6 +1777,14 @@ const startApplication = async () => {
   ipcMain.handle("desktop:set-login-item", (event, patch) => {
     if (event.sender !== mainWindow?.webContents) return null;
     return loginItems.update(patch);
+  });
+  ipcMain.handle("desktop:menu-bar", (event) => {
+    if (event.sender !== mainWindow?.webContents) return null;
+    return menuBarPreferences?.current() ?? null;
+  });
+  ipcMain.handle("desktop:set-menu-bar", (event, patch) => {
+    if (event.sender !== mainWindow?.webContents) return null;
+    return menuBarPreferences?.update(patch) ?? null;
   });
   ipcMain.handle("desktop:set-global-shortcut", (event, binding) => {
     if (event.sender !== mainWindow?.webContents) return null;
@@ -1943,6 +2002,13 @@ const startApplication = async () => {
     if (!Array.isArray(tasks) || tasks.length > 1_000) throw new Error("Invalid scheduled task list");
     await scheduledTaskScheduler.reconcile(tasks);
     return { scheduled: scheduledTaskScheduler.entries.size };
+  });
+  registerConnectorIpc(ipcMain, desktopConnectorExecutor, {
+    isAllowedSender: (event) => event.sender === mainWindow?.webContents,
+    onSyncSchedules: async (tasks) => {
+      await connectorScheduler.reconcile(tasks);
+      return { scheduled: connectorScheduler.entries.size };
+    },
   });
   ipcMain.handle("desktop:record-renderer-error", async (event, details) => {
     if (!isAppRendererSender(event)) throw new Error("Renderer diagnostics must come from the main window");
@@ -2272,6 +2338,11 @@ const startApplication = async () => {
     const result = await recordStagedResourceAlias(stagedResourceDirectory(), id, uploadedUrl);
     await restrictFile(join(stagedResourceDirectory(), `${id}.json`));
     return { id: result.id, resourceId: result.resourceId };
+  });
+  ipcMain.handle("desktop:record-staged-resource-upload-session", async (_event, id, uploadSession) => {
+    const result = await recordStagedResourceUploadSession(stagedResourceDirectory(), id, uploadSession);
+    await restrictFile(join(stagedResourceDirectory(), `${id}.json`));
+    return { id: result.id, uploadSession: result.uploadSession ?? null };
   });
   ipcMain.handle("desktop:remap-staged-resource-memo-ids", async (_event, mappings) => {
     if (!Array.isArray(mappings) || mappings.length === 0) return { updated: 0 };

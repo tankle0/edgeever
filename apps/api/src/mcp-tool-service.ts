@@ -1,5 +1,7 @@
 import { requestPosterRender, readPosterRenderJob, posterRenderJob } from "./poster-render-service";
 import { applyPosterEdits, compilePosterMemo, posterCapabilities } from "./mcp-poster-tools";
+import { CONNECTOR_MCP_TOOL_NAMES, callConnectorMcpTool } from "./mcp-connector-tools";
+import { scheduleSearchBackfillFromContext } from "./memo-search-index";
 import { resolveObjectStorage } from "./object-storage";
 import { hasPosterDocumentMarker, hasWhiteboardDocumentMarker, parsePosterDocument, renderTemplateTitle, serializePosterDocument } from "@edgeever/shared";
 import {
@@ -305,16 +307,25 @@ export const callMcpTool = async (
   const assertBulkMemoAccess = (memoIds: string[], deletedState: 0 | 1, action: string) =>
     assertMemoNotebookWriteAccess(c.env.storage.db, auth.workspaceId, memoIds, notebookAccess, action, deletedState);
 
+  if (CONNECTOR_MCP_TOOL_NAMES.has(name)) {
+    return callConnectorMcpTool(c, auth, name, args, {
+      assertWorkspaceResourcesAllowed,
+      assertMcpMutationAllowed,
+    });
+  }
+
   switch (name) {
     case "get_current_user": {
       return await getCurrentWorkspaceIdentity(c.env.storage.db, auth);
     }
     case "search_memos": {
       assertScope(auth, "read:memos");
+      const query = getOptionalString(args.query);
+      if (query?.trim()) scheduleSearchBackfillFromContext(c);
       return {
         memos: await searchMemoSummaries(c.env.storage.db, {
           workspaceId: auth.workspaceId,
-          query: getOptionalString(args.query),
+          query,
           notebookId: getOptionalString(args.notebookId),
           tags: getOptionalStringArray(args.tags),
           createdAfter: getOptionalString(args.createdAfter),
