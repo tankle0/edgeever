@@ -1,5 +1,5 @@
 import { AlignLeft, AlignVerticalSpaceAround, AppWindow, BookOpenText, ChartNoAxesCombined, Code2, Heading, Highlighter, Image, Languages, ListTree, MousePointerClick, MoveHorizontal, Palette, Pilcrow, Quote, Sparkles, SpellCheck, SunMoon, Type } from "lucide-react";
-import { useState, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useState, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   NoteProseEmphasisStyle,
@@ -49,7 +49,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FontChoiceFields } from "./FontChoiceFields";
-import { SETTINGS_ITEM_ICON_CLASSNAME, SETTINGS_ITEM_TITLE_CLASSNAME } from "./settings-ui";
+import { SETTINGS_ITEM_DESCRIPTION_CLASSNAME, SETTINGS_ITEM_ICON_CLASSNAME, SETTINGS_ITEM_TITLE_CLASSNAME } from "./settings-ui";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -70,9 +70,11 @@ import { applyUiFontPreference, readUiFontPreference, writeUiFontPreference } fr
 import { syncPublishedNoteBodyFont } from "@/lib/published-note-body-font";
 import { useShowDescendantNotesPreference, writeShowDescendantNotesPreference } from "@/lib/descendant-notes-preference";
 import { LoginItemSettingsItem } from "./LoginItemSettingsItem";
+import { MenuBarSettingsItem } from "./MenuBarSettingsItem";
 import { PicGoSettingsItem } from "./PicGoSettingsItem";
-import { NoteProseCssEditor } from "./NoteProseCssEditor";
 import { NoteProseCssPreview } from "./NoteProseCssPreview";
+
+const NoteProseCssEditor = lazy(() => import("./NoteProseCssEditor").then((module) => ({ default: module.NoteProseCssEditor })));
 
 const PreferenceSection = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="grid gap-2">
@@ -107,6 +109,7 @@ export type PreferenceSectionKey = "general" | "reading" | "editing";
 
 interface PreferenceCardProps {
   section: PreferenceSectionKey;
+  demoMode?: boolean;
   imageCompressionEnabled: boolean;
   onImageCompressionChange: (enabled: boolean) => void;
   noteProse: ResolvedNoteProse;
@@ -115,6 +118,7 @@ interface PreferenceCardProps {
 
 export const PreferenceCard = ({
   section,
+  demoMode = false,
   imageCompressionEnabled,
   onImageCompressionChange,
   noteProse,
@@ -215,7 +219,7 @@ export const PreferenceCard = ({
     setEditorBodyFont(preference);
     writeEditorBodyFontPreference(preference);
     applyEditorBodyFontPreference(preference);
-    void syncPublishedNoteBodyFont();
+    if (!demoMode) void syncPublishedNoteBodyFont();
   };
 
   const updateUiFont = (preference: EditorBodyFontPreference) => {
@@ -229,6 +233,7 @@ export const PreferenceCard = ({
       {section === "general" ? (
         <PreferenceSection title={t("settings.groups.interface")}>
           <LoginItemSettingsItem />
+          <MenuBarSettingsItem />
           <div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">
               <Languages className="h-4 w-4 shrink-0 text-slate-500" />
@@ -596,10 +601,11 @@ export const PreferenceCard = ({
         <PreferenceSection title={t("settings.groups.editing")}>
           <PicGoSettingsItem />
           <div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <div className="flex min-w-0 items-center gap-3">
-              <Image className="h-4 w-4 shrink-0 text-slate-500" />
+            <div className="flex min-w-0 items-start gap-3">
+              <Image className={SETTINGS_ITEM_ICON_CLASSNAME} />
               <div className="min-w-0">
                 <div className={SETTINGS_ITEM_TITLE_CLASSNAME}>{t("settings.imageCompressionTitle")}</div>
+                <div className={SETTINGS_ITEM_DESCRIPTION_CLASSNAME}>{t("settings.imageCompressionDescription")}</div>
               </div>
             </div>
             <div className="flex w-full shrink-0 justify-start sm:w-44 sm:justify-end">
@@ -709,13 +715,15 @@ export const PreferenceCard = ({
           ) : null}
           <div className="relative min-h-0 flex-1">
             <div className="absolute inset-0">
-              <NoteProseCssEditor
-                value={cssDraft}
-                dark={resolvedTheme === "dark"}
-                ariaLabel={t("settings.editorBodyCssTitle")}
-                placeholder={t("settings.editorBodyCssPlaceholder")}
-                onChange={setCssDraft}
-              />
+              <Suspense fallback={<div role="status" className="min-h-64 p-4 text-sm text-slate-500">{t("workspace.loading.settings")}</div>}>
+                <NoteProseCssEditor
+                  value={cssDraft}
+                  dark={resolvedTheme === "dark"}
+                  ariaLabel={t("settings.editorBodyCssTitle")}
+                  placeholder={t("settings.editorBodyCssPlaceholder")}
+                  onChange={setCssDraft}
+                />
+              </Suspense>
             </div>
           </div>
           <p className={cssDraftBytes > MAX_NOTE_PROSE_CSS_BYTES ? "shrink-0 text-xs text-rose-600" : "shrink-0 text-xs text-slate-500"}>

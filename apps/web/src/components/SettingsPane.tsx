@@ -9,6 +9,7 @@ import {
   Keyboard,
   KeyRound,
   LayoutTemplate,
+  Plug,
   Share2,
   Shield,
   SlidersHorizontal,
@@ -17,7 +18,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isDesktopViewport } from "@/lib/workspace-shell";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -28,32 +29,37 @@ import type { ShortcutSettings } from "@/lib/app-helpers";
 import type { NoteProsePatch, ResolvedNoteProse } from "@edgeever/shared";
 import { BETA_BADGE_CLASSNAME, WORKSPACE_PAGE_TITLE_CLASSNAME } from "@/lib/workspace-ui";
 import { cn } from "@/lib/utils";
-import { AccountInfoCard } from "./settings/AccountInfoCard";
-import { DesktopScheduledBackupCard } from "./settings/DesktopScheduledBackupCard";
-import { DataExportCard } from "./settings/DataExportCard";
-import { DesktopLocalDataCard } from "./settings/DesktopLocalDataCard";
-import { LoginDevicesCard } from "./settings/LoginDevicesCard";
-import { ShareManagementCard } from "./settings/ShareManagementCard";
-import { ThirdPartyImportCard } from "./settings/ThirdPartyImportCard";
 import type { NoteImportController } from "@/lib/note-import/controller";
+import { AuthorXSettingsLink } from "./settings/AuthorXSettingsLink";
 import { FeedbackLink } from "./settings/FeedbackLink";
-import { SystemInfoPanel } from "./settings/SystemInfoPanel";
-import { McpConfigCard } from "./settings/McpConfigCard";
-import { AiSpaceShortcutSettingsItem } from "./settings/AiSpaceShortcutSettingsItem";
 import { PreferenceCard } from "./settings/PreferenceCard";
-import { ShortcutSettingsItem } from "./settings/ShortcutSettingsItem";
-import { PasswordCard } from "./settings/PasswordCard";
-import { TwoFactorCard } from "./settings/TwoFactorCard";
-import { UserManagementCard } from "./settings/UserManagementCard";
-import { ObjectStorageCard } from "./settings/ObjectStorageCard";
-import { AiModelCard } from "./settings/AiModelCard";
-import { SpeechTranscriptionCard } from "./settings/SpeechTranscriptionCard";
-import { DesktopAcpAgentCard } from "./settings/DesktopAcpAgentCard";
+import { SponsorSettingsLink } from "./settings/SponsorSettingsLink";
 import { ThemeToggle } from "./ThemeToggle";
 import type { AuthUser } from "@edgeever/shared";
 import { contentEnterMotion } from "@/lib/motion";
 import { useDeployedUpdateNotice } from "@/hooks/useDeployedUpdateNotice";
 import { ExecutionCenterButton } from "@/components/execution/ExecutionCenterButton";
+
+// Keep optional settings dependencies off the personal-center entry path.
+const AccountInfoCard = lazy(() => import("./settings/AccountInfoCard").then((module) => ({ default: module.AccountInfoCard })));
+const DesktopScheduledBackupCard = lazy(() => import("./settings/DesktopScheduledBackupCard").then((module) => ({ default: module.DesktopScheduledBackupCard })));
+const DataExportCard = lazy(() => import("./settings/DataExportCard").then((module) => ({ default: module.DataExportCard })));
+const DesktopLocalDataCard = lazy(() => import("./settings/DesktopLocalDataCard").then((module) => ({ default: module.DesktopLocalDataCard })));
+const LoginDevicesCard = lazy(() => import("./settings/LoginDevicesCard").then((module) => ({ default: module.LoginDevicesCard })));
+const ShareManagementCard = lazy(() => import("./settings/ShareManagementCard").then((module) => ({ default: module.ShareManagementCard })));
+const ThirdPartyImportCard = lazy(() => import("./settings/ThirdPartyImportCard").then((module) => ({ default: module.ThirdPartyImportCard })));
+const SystemInfoPanel = lazy(() => import("./settings/SystemInfoPanel").then((module) => ({ default: module.SystemInfoPanel })));
+const McpConfigCard = lazy(() => import("./settings/McpConfigCard").then((module) => ({ default: module.McpConfigCard })));
+const ConnectorsCard = lazy(() => import("./settings/ConnectorsCard").then((module) => ({ default: module.ConnectorsCard })));
+const AiSpaceShortcutSettingsItem = lazy(() => import("./settings/AiSpaceShortcutSettingsItem").then((module) => ({ default: module.AiSpaceShortcutSettingsItem })));
+const ShortcutSettingsItem = lazy(() => import("./settings/ShortcutSettingsItem").then((module) => ({ default: module.ShortcutSettingsItem })));
+const PasswordCard = lazy(() => import("./settings/PasswordCard").then((module) => ({ default: module.PasswordCard })));
+const TwoFactorCard = lazy(() => import("./settings/TwoFactorCard").then((module) => ({ default: module.TwoFactorCard })));
+const UserManagementCard = lazy(() => import("./settings/UserManagementCard").then((module) => ({ default: module.UserManagementCard })));
+const ObjectStorageCard = lazy(() => import("./settings/ObjectStorageCard").then((module) => ({ default: module.ObjectStorageCard })));
+const AiModelCard = lazy(() => import("./settings/AiModelCard").then((module) => ({ default: module.AiModelCard })));
+const SpeechTranscriptionCard = lazy(() => import("./settings/SpeechTranscriptionCard").then((module) => ({ default: module.SpeechTranscriptionCard })));
+const DesktopAcpAgentCard = lazy(() => import("./settings/DesktopAcpAgentCard").then((module) => ({ default: module.DesktopAcpAgentCard })));
 
 const subscribeViewport = (callback: () => void) => {
   const media = window.matchMedia("(min-width: 1024px)");
@@ -79,8 +85,10 @@ interface SettingsPaneProps {
   user: AuthUser | null;
   refreshWorkspaceAfterImport: () => Promise<void>;
   noteImport: NoteImportController;
+  defaultImportNotebookId: string | null;
   onOpenExecutionCenter: () => void;
   onOpenMemo: (memoId: string, notebookId: string) => void;
+  onOpenNotebook?: (notebookId: string) => void;
 }
 
 // Slate and brand color variables already switch values with the root theme.
@@ -90,7 +98,12 @@ const SettingsGroup = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-type TabKey = "general" | "reading" | "editing" | "shortcuts" | "users" | "data" | "ai" | "mcp" | "speech" | "sharing" | "advanced" | "account" | "system";
+const SettingsLoadingFallback = () => {
+  const { t } = useTranslation();
+  return <div role="status" className="p-6 text-sm text-slate-500">{t("workspace.loading.settings")}</div>;
+};
+
+type TabKey = "general" | "reading" | "editing" | "shortcuts" | "users" | "data" | "ai" | "mcp" | "connectors" | "speech" | "sharing" | "advanced" | "account" | "system";
 
 interface TabItem {
   key: TabKey;
@@ -117,8 +130,10 @@ export const SettingsPane = ({
   user,
   refreshWorkspaceAfterImport,
   noteImport,
+  defaultImportNotebookId,
   onOpenExecutionCenter,
   onOpenMemo,
+  onOpenNotebook,
 }: SettingsPaneProps) => {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -158,6 +173,12 @@ export const SettingsPane = ({
       key: "mcp",
       label: t("settings.tabs.mcp"),
       icon: KeyRound,
+    },
+    {
+      key: "connectors",
+      label: t("connectors.tabLabel"),
+      icon: Plug,
+      badge: "Beta",
     },
     {
       key: "speech",
@@ -236,8 +257,8 @@ export const SettingsPane = ({
 
   const desktopViewport = useSyncExternalStore(subscribeViewport, isDesktopViewport);
   const renderTabContent = (key: TabKey, desktopLayout: boolean) => {
-    // Backup dialogs reflect a main-process task; mount one consumer, not both CSS layouts.
-    if (key === "data" && desktopLayout !== desktopViewport) return null;
+    // Mount only the visible layout so hidden tabs do not load code or run queries.
+    if (desktopLayout !== desktopViewport) return null;
     switch (key) {
       case "general":
       case "reading":
@@ -246,14 +267,17 @@ export const SettingsPane = ({
           <div className="grid gap-6">
             <PreferenceCard
               section={key}
+              demoMode={demoMode}
               imageCompressionEnabled={imageCompressionEnabled}
               onImageCompressionChange={onImageCompressionChange}
               noteProse={noteProse}
               onNoteProseChange={onNoteProseChange}
             />
             {key === "general" ? (
-              <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-card lg:block">
+              <div className="hidden divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-card lg:block">
                 <FeedbackLink />
+                <AuthorXSettingsLink />
+                <SponsorSettingsLink />
               </div>
             ) : null}
           </div>
@@ -294,7 +318,7 @@ export const SettingsPane = ({
             ) : (
               <DataExportCard refreshWorkspaceAfterImport={refreshWorkspaceAfterImport} />
             )}
-            <ThirdPartyImportCard controller={noteImport} onOpenMemo={onOpenMemo} />
+            <ThirdPartyImportCard controller={noteImport} defaultNotebookId={defaultImportNotebookId} />
           </SettingsGroup>
         );
       case "sharing":
@@ -318,6 +342,16 @@ export const SettingsPane = ({
             <McpConfigCard />
           </SettingsGroup>
         );
+      case "connectors":
+        return (
+          <ConnectorsCard
+            demoMode={demoMode}
+            defaultNotebookId={defaultImportNotebookId}
+            onImported={refreshWorkspaceAfterImport}
+            onOpenMemo={onOpenMemo}
+            onOpenNotebook={onOpenNotebook}
+          />
+        );
       case "advanced":
         return (
           <SettingsGroup>
@@ -328,15 +362,11 @@ export const SettingsPane = ({
       case "account":
         return (
           <SettingsGroup>
-            <AccountInfoCard user={user} />
+            <AccountInfoCard user={user} isLoggingOut={isLoggingOut} onLogout={onLogout} />
             <PasswordCard authRequired={authRequired} demoMode={demoMode} />
             {demoMode ? null : <TwoFactorCard authRequired={authRequired} />}
             {demoMode ? null : (
-              <LoginDevicesCard
-                authRequired={authRequired}
-                isLoggingOut={isLoggingOut}
-                onLogout={onLogout}
-              />
+              <LoginDevicesCard authRequired={authRequired} />
             )}
           </SettingsGroup>
         );
@@ -402,10 +432,10 @@ export const SettingsPane = ({
                   {item.badge ? (
                     <span
                       className={cn(
-                        "rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none",
+                        "rounded-full px-1.5 py-0.5 text-[10px] font-normal leading-none tracking-wide",
                         isSelected
-                          ? "bg-slate-200 text-slate-950"
-                          : "bg-slate-200/80 text-slate-600"
+                          ? "bg-slate-200/70 text-slate-500"
+                          : "bg-slate-200/50 text-slate-400"
                       )}
                     >
                       {item.badge}
@@ -419,7 +449,9 @@ export const SettingsPane = ({
           {/* 右侧设置内容区 */}
           <main className="flex-1 min-w-0 overflow-y-auto [scrollbar-gutter:stable] pr-2">
             <m.div key={activeTab} className="grid gap-4" {...contentEnterMotion}>
-              {renderTabContent(activeTab, true)}
+              <Suspense fallback={<SettingsLoadingFallback />}>
+                {renderTabContent(activeTab, true)}
+              </Suspense>
             </m.div>
           </main>
         </div>
@@ -482,14 +514,18 @@ export const SettingsPane = ({
                   );
                 })}
               </div>
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-card">
+              <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-card">
                 <FeedbackLink />
+                <AuthorXSettingsLink />
+                <SponsorSettingsLink />
               </div>
             </div>
           ) : (
             /* 详情页面 */
             <m.div key={activeMobileTab} className="grid gap-4" {...contentEnterMotion}>
-              {renderTabContent(activeMobileTab, false)}
+              <Suspense fallback={<SettingsLoadingFallback />}>
+                {renderTabContent(activeMobileTab, false)}
+              </Suspense>
             </m.div>
           )}
         </div>

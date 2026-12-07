@@ -245,6 +245,64 @@ describe("local mirror", () => {
     expect(result.memos.map((memo) => memo.id)).toEqual([expected.id]);
   });
 
+  test("supports Chinese word segmentation, cross-field queries, and coverage-ranked relaxed search", async () => {
+    const scope = createLocalDataScope("https://demo.edgeever.org", "user-cn-search");
+    const googlePwd = await createLocalMemo(scope, {
+      notebookId: "nb-inbox",
+      title: "账号备份",
+      contentMarkdown: "我的谷歌账号密码和恢复码保存在这里",
+      tags: ["安全"],
+    });
+    const deploy = await createLocalMemo(scope, {
+      notebookId: "nb-inbox",
+      title: "深度学习与部署实践",
+      contentMarkdown: "使用腾讯云服务器部署模型，完成第二季度验收",
+      tags: ["算法"],
+    });
+    const ops = await createLocalMemo(scope, {
+      notebookId: "nb-inbox",
+      title: "运维演练",
+      contentMarkdown: "完成了一次服务器 deployment 演练并泡了绿茶",
+      tags: ["运维"],
+    });
+    await createLocalMemo(scope, {
+      notebookId: "nb-inbox",
+      title: "周末听一首歌",
+      contentMarkdown: "放松一下",
+      tags: ["生活"],
+    });
+
+    expect((await listLocalMemos(scope, { q: "谷歌密码" })).memos.map((m) => m.id)).toEqual([googlePwd.id]);
+    expect((await listLocalMemos(scope, { q: "腾讯云部署" })).memos.map((m) => m.id)).toEqual([deploy.id]);
+    expect((await listLocalMemos(scope, { q: "算法 第二季度" })).memos.map((m) => m.id)).toEqual([deploy.id]);
+    expect((await listLocalMemos(scope, { q: "deploy" })).memos.map((m) => m.id)).toEqual([ops.id]);
+    expect((await listLocalMemos(scope, { q: "茶" })).memos.map((m) => m.id)).toEqual([ops.id]);
+
+    const relaxed = await listLocalMemos(scope, { q: "深度学习 deployment" });
+    expect(relaxed.totalCount).toBe(2);
+    expect(relaxed.memos.map((m) => m.id)).toEqual([deploy.id, ops.id]);
+  });
+
+  test("puts pinned notes first before paginating each active list sort", async () => {
+    const scope = createLocalDataScope("https://notes.example.org", "user-1");
+    const pinned = await createLocalMemo(scope, { notebookId: "nb-inbox", title: "Middle" });
+    await putLocalMemo(scope, { ...pinned, createdAt: "2020-01-01T00:00:00.000Z" });
+    const alpha = await createLocalMemo(scope, { notebookId: "nb-inbox", title: "Alpha" });
+    const zulu = await createLocalMemo(scope, { notebookId: "nb-inbox", title: "Zulu" });
+    await applyLocalMemoPin(scope, [pinned.id], true);
+
+    for (const sort of ["updated-desc", "created-desc", "title-asc", "title-desc"]) {
+      const first = await listLocalMemos(scope, { sort, limit: 1 });
+      expect(first.memos.map((memo) => memo.id)).toEqual([pinned.id]);
+      expect(first.nextCursor).toBe("1");
+      const rest = await listLocalMemos(scope, { sort, offset: Number(first.nextCursor) });
+      const restIds = rest.memos.map((memo) => memo.id);
+      if (sort === "title-asc") expect(restIds).toEqual([alpha.id, zulu.id]);
+      else if (sort === "title-desc") expect(restIds).toEqual([zulu.id, alpha.id]);
+      else expect(restIds.sort()).toEqual([alpha.id, zulu.id].sort());
+    }
+  });
+
   test("updates local content and preserves the memo identity", async () => {
     const scope = createLocalDataScope("https://demo.edgeever.org", "user-1");
     const memo = await createLocalMemo(scope, { notebookId: "nb-inbox" });
