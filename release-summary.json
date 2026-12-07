@@ -1,26 +1,32 @@
 {
-  "version": "2.26.0",
+  "version": "2.45.0",
   "changes": {
     "en-US": [
-      "Import official flomo HTML ZIP exports with content, tags, timestamps and attachments through the unified import flow. Thanks @sivdead (#834; related to #794).",
-      "Create notes for standalone Obsidian attachments by default, simplify import notices and prioritize errors that block import.",
-      "Restore sharing for visual notes and display shared infographics correctly.",
-      "Unify interface and note font selectors, and simplify the feedback entry across clients.",
-      "Refresh product previews, improve website navigation and image previews, and update contact pages. The public Demo now redirects HTTP to HTTPS."
+      "Streamlined external connector onboarding and sync feedback with automatic credential verification, safe first-time pull sync, result jump links, and an icon-only editor header connector button; Email IMAP connectors now run on desktop only.",
+      "Fixed Markdown normalization when pulling notes from Notion and Feishu Docs by cleaning Notion empty-block tags, decoding Feishu-encoded links, and stripping duplicate leading titles.",
+      "Unified note image compression across Web, desktop, Android, and iOS to convert large images to WebP while preserving long-screenshot and wide-diagram readability, skipping small and animated images, and adding a setting description.",
+      "Aligned Android and iOS blockquote card styling and reading typography with the desktop editor.",
+      "Fixed the Web Clipper extension not clamping overly long X post titles to the API length limit when saving tweets. Thanks to @qq2514568380 (#975).",
+      "Added a 'Buy the author a coffee' sponsor link in Settings.",
+      "Removed Tencent Cloud TCR/COS Docker mirror support and the --mirror installer flag, standardizing official container distribution on ghcr.io/tianma-if/edgeever; existing --mirror tcr deployments can switch to GHCR following the Docker deployment guide."
     ],
     "zh-CN": [
-      "支持通过统一导入流程导入 flomo 官方 HTML ZIP 导出，保留正文、标签、时间和附件。感谢 @sivdead（#834，关联 #794）。",
-      "默认将 Obsidian 独立附件导入为笔记，精简常规导入提示并优先显示阻断错误。",
-      "恢复可视化笔记的分享入口，并正确展示分享的信息图。",
-      "统一界面与笔记的字体选择体验，并精简各客户端的问题反馈入口。",
-      "更新产品预览，改进官网导航、图片预览与联系页面；公开 Demo 的 HTTP 访问自动跳转到 HTTPS。"
+      "优化外部连接器首次配置与同步体验：保存凭证后自动验证授权，配置规则后自动执行安全首次拉取并提供同步结果反馈与跳转；编辑器顶栏连接器按钮改为紧凑图标样式；同时明确邮箱 IMAP 连接器仅在桌面端运行。",
+      "修复从 Notion 和飞书文档拉取笔记时的 Markdown 格式问题，自动清理 Notion 空块占位标签、解码飞书编码链接并移除重复首行标题。",
+      "统一 Web、桌面端、Android 与 iOS 端的笔记图片压缩策略：上传大图前自动转为 WebP，按宽高比保护长截图与宽图的文字清晰度，并跳过小图与动图；设置页新增压缩说明。",
+      "统一 Android 与 iOS 端引用块卡片样式及正文阅读排版，与桌面端视觉体验保持一致。",
+      "修复浏览器剪藏插件保存 X 帖子时未裁剪超长标题导致超出接口长度限制的问题。感谢 @qq2514568380（#975）。",
+      "设置页新增「请作者喝一杯咖啡」赞助入口。",
+      "移除腾讯云 TCR / COS Docker 镜像源及安装脚本 --mirror 选项，官方镜像统一通过 ghcr.io/tianma-if/edgeever 分发；此前使用 --mirror tcr 部署的用户可按 Docker 部署文档切换回 GHCR。"
     ],
     "ja": [
-      "flomo の公式 HTML ZIP エクスポートから本文、タグ、日時、添付ファイルを統合インポートできます。",
-      "Obsidian の独立した添付ファイルを既定でノートに取り込み、インポートの通知とエラー表示を改善しました。",
-      "ビジュアルノートの共有を復元し、共有されたインフォグラフィックを正しく表示します。",
-      "画面とノートのフォント選択を統一し、各クライアントのフィードバック導線を簡素化しました。",
-      "製品プレビュー、公式サイトのナビゲーション、画像プレビュー、お問い合わせページを改善し、公開デモを HTTPS にリダイレクトします。"
+      "外部コネクタの初回設定と同期体験を改善し、認証情報の自動検証、安全な初回プル同期、結果フィードバック、エディタヘッダーのアイコン表示に対応しました。メール IMAP コネクタはデスクトップ版専用となります。",
+      "Notion と Feishu Docs から取得したノートの Markdown 正規化を修正し、空ブロックタグの除去、エンコード済みリンクの復号、重複タイトルの削除に対応しました。",
+      "Web・デスクトップ・Android・iOS でノート画像圧縮ポリシーを統一し、大きな画像を WebP に変換しつつ縦長スクリーンショットの可読性を維持し、小画像や動画像をスキップするようにしました。",
+      "Android と iOS の引用カードスタイルと本文タイポグラフィをデスクトップ版と統一しました。",
+      "Web Clipper 拡張機能で X 投稿を保存する際、長すぎるタイトルが API の文字数制限内に切り詰められない問題を修正しました（@qq2514568380、#975）。",
+      "設定画面に「作者にコーヒーをおごる」スポンサーリンクを追加しました。",
+      "Tencent Cloud TCR/COS の Docker ミラー対応と --mirror オプションを廃止し、公式イメージ配布を ghcr.io/tianma-if/edgeever に統一しました。"
     ]
   }
 }
