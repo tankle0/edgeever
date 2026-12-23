@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 export const PLACEHOLDER_D1_ID = "00000000-0000-0000-0000-000000000000";
 
 const REPOSITORY_WRANGLER_VALUES = {
-  name: "tank",
+  name: "edgeever",
   workers_dev: "true",
   database_name: "edgeever",
   database_id: PLACEHOLDER_D1_ID,
@@ -31,7 +31,7 @@ export const repositoryWranglerConfigError = (config, usesRepositoryConfig) => {
   const repositoryConfigChanged = createHash("sha256")
     .update(normalizedConfig)
     .digest("hex") !== REPOSITORY_WRANGLER_SHA256;
-  if (!changedEntry && !instanceSection) return undefined;
+  if (!changedEntry && !instanceSection && !repositoryConfigChanged) return undefined;
 
   const changedSetting = changedEntry?.[0] ?? instanceSection ?? "tracked file contents";
 
